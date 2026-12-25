@@ -3,6 +3,7 @@ import { BlockManager, evaluateLanding, MAX_POLE_LENGTH } from './blocks.js';
 import {
   DIFFICULTIES,
   createDailyRng,
+  getBestEscape,
   getBestRoof,
   getBestScore,
   getTop5,
@@ -24,6 +25,7 @@ const STATE = {
   VAULTING: 'VAULTING',
   WALKING: 'WALKING',
   FALLING: 'FALLING',
+  CAUGHT: 'CAUGHT',
   GAME_OVER: 'GAME_OVER',
 };
 
@@ -49,6 +51,7 @@ const GAMEPLAY_STATES = new Set([
   STATE.VAULTING,
   STATE.WALKING,
   STATE.FALLING,
+  STATE.CAUGHT,
 ]);
 
 function clamp(v, min, max) {
@@ -116,7 +119,18 @@ export class Game {
     this.score = 0;
     this.bestScore = getBestScore(this.difficultyKey);
     this.bestBeforeRun = this.bestScore;
+    this.bestEscape = getBestEscape('impossible');
     this.currentRoofIndex = 0;
+    this.landingsThisRun = 0;
+    this.jumpWasCloseCall = false;
+    this.caughtElapsed = 0;
+    this.caughtDuration = 0.95;
+
+    const impGrow = DIFFICULTIES.impossible.growSpeed;
+    const impFullCharge = MAX_POLE_LENGTH / impGrow;
+    const impFullVault = clamp(0.38 + Math.sqrt(MAX_POLE_LENGTH) * 0.075, 0.4, 0.62);
+    const impMaxWalk = DIFFICULTIES.impossible.maxWidthStart / 4.0;
+    this.impossibleMinInterval = impFullCharge + impFullVault + impMaxWalk + 0.5;
     this.combo = 0;
     this.perfectLandings = 0;
     this.maxCombo = 0;
@@ -195,7 +209,17 @@ export class Game {
       onStart: () => this.startGame(),
       onRestart: () => this.restartGame(),
       onMenu: () => this.exitToMenu(),
-      onToggleMute: () => this.audio.toggleMute(),
+      onToggleMute: () => {
+        const muted = this.audio.toggleMute();
+        this.ui.setVolume(this.audio.volume, muted);
+        return muted;
+      },
+      onChangeVolume: (vol) => {
+        this.audio.unlock();
+        const res = this.audio.setVolume(vol);
+        this.ui.setMuted(res.muted);
+        return res;
+      },
       onPause: () => this.pauseGame(),
       onResume: () => this.resumeGame(),
       onExitToMenu: () => this.exitToMenu(),
@@ -211,6 +235,7 @@ export class Game {
         }),
     });
     this.ui.setMuted(this.audio.muted);
+    this.ui.setVolume(this.audio.volume, this.audio.muted);
     this.ui.setChristmasBanner(this.isChristmasDay);
     this.heartbeatTimer = 0.5;
 
@@ -473,9 +498,17 @@ export class Game {
   getCameraFraming() {
     const aspect = this.camera.aspect || 1;
     const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
-    // Zoomed out ~40%: shows current roof + next 2 roofs and keeps full 9.2u cane inside frame
+    const isImpossible = this.difficultyKey === 'impossible';
+    // Zoomed out ~40%: shows current roof + next 2 roofs and keeps full 9.2u cane inside frame;
+    // Impossible widens slightly so 2 roofs + Snow King behind Santa at 40% stay clearly framed
     const minHeight = aspect < 1 ? 16.4 : 16.8;
-    const minWidth = aspect < 1 ? 19.6 : 22.8;
+    const minWidth = isImpossible
+      ? aspect < 1
+        ? 22.8
+        : 25.0
+      : aspect < 1
+        ? 19.6
+        : 22.8;
 
     const distH = minHeight / (2 * tanHalfFov);
     const distW = minWidth / (2 * tanHalfFov * aspect);
@@ -489,8 +522,11 @@ export class Game {
   getCameraTargetXForBlock(block) {
     const { visibleWidth } = this.getCameraFraming();
     const santaAnchorX = block.rightEdge - SANTA_EDGE_OFFSET;
-    // Left edge = camX - 0.5 * visibleWidth; placing Santa at 20% from left => camX = santaAnchorX + 0.30 * visibleWidth
-    return santaAnchorX + 0.3 * visibleWidth;
+    // Left edge = camX - 0.5 * visibleWidth;
+    // Impossible frames Santa at 40% from left (camX = santa + 0.10*w) to keep Snow King clearly visible;
+    // Easy & Hard keep Santa at 20% from left (camX = santa + 0.30*w).
+    const offsetFactor = this.difficultyKey === 'impossible' ? 0.1 : 0.3;
+    return santaAnchorX + offsetFactor * visibleWidth;
   }
 
   getOffscreenLeftX(santaX) {
@@ -601,6 +637,7 @@ export class Game {
     this.introGroup.visible = false;
     this.introCane.visible = false;
     this.player.reset(this.currentBlock.rightEdge - SANTA_EDGE_OFFSET);
+    this.player.setLookBack(0);
     this.titleTapCount = 0;
     this.menuTyped = '';
     this.state = STATE.START;
@@ -770,13 +807,18 @@ export class Game {
     }
     if (this.ui) {
       this.ui.setFrost(0);
+      this.ui.updateKingDistance(2, 0, false);
     }
 
     const cfg = this.getDifficultyConfig();
     this.lives = cfg.lives;
     this.heartbeatTimer = 0.5;
     this.currentRoofIndex = 0;
+    this.landingsThisRun = 0;
+    this.jumpWasCloseCall = false;
+    this.caughtElapsed = 0;
     this.bestScore = getBestScore(this.difficultyKey);
+    this.bestEscape = getBestEscape('impossible');
     this.runRng = this.isDaily ? createDailyRng(this.difficultyKey) : Math.random;
 
     this.blocks.setBestFlagRoof(getBestRoof(this.difficultyKey));
@@ -813,6 +855,7 @@ export class Game {
     this.blocks.setLandscape(0);
 
     this.player.reset(this.currentBlock.rightEdge - SANTA_EDGE_OFFSET);
+    this.player.setLookBack(0);
 
     this.cameraTargetX = this.getCameraTargetXForBlock(this.currentBlock);
     this.cameraCurrentX = this.cameraTargetX;
@@ -873,6 +916,7 @@ export class Game {
       this.poleBend = 0;
       this.state = STATE.IDLE;
       this.player.reset(this.currentBlock.rightEdge - SANTA_EDGE_OFFSET);
+    this.player.setLookBack(0);
     }
 
     this.audio.setPaused(true);
@@ -930,6 +974,8 @@ export class Game {
     this.brokenBestThisRun = false;
     this.perfectLandings = 0;
     this.maxCombo = 0;
+    this.landingsThisRun = 0;
+    this.jumpWasCloseCall = false;
     this.hasFirstJump = false;
     this.gingerTriggered = false;
     this.state = STATE.IDLE;
@@ -941,6 +987,13 @@ export class Game {
       cfg.label,
       this.isDaily
     );
+    if (this.difficultyKey === 'impossible' && this.snowKing) {
+      const startKingBlock = this.blocks.getBlockBySeqIndex(-2);
+      this.snowKing.startForChase(startKingBlock, this.impossibleMinInterval);
+      this.ui.updateKingDistance(2, 0, true);
+    } else {
+      this.ui.updateKingDistance(2, 0, false);
+    }
   }
 
   restartGame() {
@@ -976,6 +1029,13 @@ export class Game {
       cfg.label,
       this.isDaily
     );
+    if (this.difficultyKey === 'impossible' && this.snowKing) {
+      const startKingBlock = this.blocks.getBlockBySeqIndex(-2);
+      this.snowKing.startForChase(startKingBlock, this.impossibleMinInterval);
+      this.ui.updateKingDistance(2, 0, true);
+    } else {
+      this.ui.updateKingDistance(2, 0, false);
+    }
   }
 
   beginHold() {
@@ -1010,6 +1070,13 @@ export class Game {
       this.setPoleVisualLength(this.activePole, this.poleLength, this.poleBend);
     }
 
+    if (this.difficultyKey === 'impossible' && this.snowKing && this.snowKing.active) {
+      const roofsBehind = this.currentRoofIndex - this.snowKing.roofIndex;
+      this.jumpWasCloseCall = this.hasFirstJump && roofsBehind === 1;
+    } else {
+      this.jumpWasCloseCall = false;
+    }
+
     this.santaStartX = this.player.x;
     this.landingX = this.poleBaseX + this.poleLength;
     this.vaultElapsed = 0;
@@ -1022,7 +1089,9 @@ export class Game {
 
     const handleGesture = (e) => {
       if (e.type !== 'keydown' && e.pointerType === 'mouse' && e.button !== 0) return;
-      if (e.target && e.target.closest?.('#mute-btn')) return;
+      if (e.target && (e.target.closest?.('#mute-btn') || e.target.closest?.('#volume-bar'))) {
+        return;
+      }
       if (this.state === STATE.GATE) {
         this.beginExperience();
         return;
@@ -1063,7 +1132,17 @@ export class Game {
 
     window.addEventListener('keydown', (e) => {
       const isPureModifier = ['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key);
-      const onMuteControl = Boolean(e.target && e.target.closest?.('#mute-btn'));
+      const onMuteControl = Boolean(
+        e.target && (e.target.closest?.('#mute-btn') || e.target.closest?.('#volume-bar'))
+      );
+      if (e.target && e.target.id === 'volume-slider') {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          e.target.blur();
+        } else {
+          return;
+        }
+      }
       if (this.state === STATE.GATE && !e.repeat && !isPureModifier && !onMuteControl) {
         if (e.code === 'Space' || e.code === 'Enter') {
           e.preventDefault();
@@ -1198,9 +1277,12 @@ export class Game {
       }
       const cfg = this.getDifficultyConfig();
       const mult = cfg.multiplier;
-      const gained = (result.perfect ? 2 * this.combo : 1) * mult;
+      const closeCallBonus = this.difficultyKey === 'impossible' && this.jumpWasCloseCall ? 3 : 0;
+      this.jumpWasCloseCall = false;
+      const gained = ((result.perfect ? 2 * this.combo : 1) + closeCallBonus) * mult;
       this.score += gained;
       this.currentRoofIndex += 1;
+      this.landingsThisRun += 1;
 
       if (!this.antigravityRun && this.score > this.bestScore) {
         this.bestScore = this.score;
@@ -1217,6 +1299,10 @@ export class Game {
       if (result.perfect) {
         const label = this.combo > 1 ? `Perfect! x${this.combo}` : 'Perfect!';
         this.ui.showPopup(label, this.projectWorldToScreen(clampedX, 2.0), false);
+      }
+      if (closeCallBonus > 0) {
+        const yPopup = result.perfect ? 2.85 : 2.0;
+        this.ui.showPopup('Close call!', this.projectWorldToScreen(clampedX, yPopup), false);
       }
 
       if (!this.gingerTriggered && this.score >= 25) {
@@ -1250,13 +1336,9 @@ export class Game {
 
       if (this.difficultyKey === 'impossible') {
         this.enemies.clearBlockEnemy(this.currentBlock);
-        this.blocks.startCrumble(this.currentBlock);
-        const offscreenX = this.getOffscreenLeftX(clampedX);
-        if (isFirstJumpLanding) {
-          this.snowKing.startEntrance(clampedX, offscreenX);
-          this.audio.playKingEntrance();
-        } else {
-          this.snowKing.pushBack(clampedX, offscreenX);
+        this.snowKing.setLandingsCount(this.landingsThisRun);
+        if (result.perfect) {
+          this.snowKing.stun(2.0);
         }
       }
 
@@ -1270,11 +1352,16 @@ export class Game {
       this.cameraTargetX = this.getCameraTargetXForBlock(this.currentBlock);
       const safeCamX = Math.min(this.cameraCurrentX, this.cameraTargetX);
       const tailBlock = this.lookahead[this.lookahead.length - 1] || this.currentBlock;
+      const minKeepSeq =
+        this.difficultyKey === 'impossible' && this.snowKing && this.snowKing.active
+          ? this.snowKing.roofIndex - 1
+          : null;
       const spawnedBlock = this.blocks.spawnNextBlock(
         tailBlock,
         safeCamX,
         this.difficultyKey,
-        this.runRng
+        this.runRng,
+        minKeepSeq
       );
       this.enemies.maybeSpawnForBlock(
         spawnedBlock,
@@ -1353,6 +1440,27 @@ export class Game {
     this.updateCameraTransform();
   }
 
+  enterCaughtState() {
+    if (this.state === STATE.CAUGHT || this.state === STATE.GAME_OVER) return;
+    this.isHolding = false;
+    this.activePointerId = null;
+    this.pendingStepLaughDelay = 0;
+    if (this.previewGroup) {
+      this.previewGroup.visible = false;
+    }
+    this.audio.stopGrow();
+    this.audio.stopSteps();
+    this.audio.playKingRoar();
+    this.audio.playHit();
+    this.lives = 0;
+    this.ui.updateLives(0, this.getDifficultyConfig().lives);
+    if (!this.reducedMotion) {
+      this.shakeTime = this.shakeDuration * 0.65;
+    }
+    this.caughtElapsed = 0;
+    this.state = STATE.CAUGHT;
+  }
+
   triggerGameOver() {
     this.state = STATE.GAME_OVER;
     this.gameOverAt = this.elapsedTime;
@@ -1368,11 +1476,13 @@ export class Game {
         bestScore: this.bestScore,
         isNewBest: false,
         diffLabel: this.getDifficultyConfig().label,
+        difficultyKey: this.difficultyKey,
         isDaily: this.isDaily,
         top5: getTop5(this.difficultyKey),
         currentIndex: -1,
         perfectLandings: this.perfectLandings,
         maxCombo: this.maxCombo,
+        bestEscape: this.difficultyKey === 'impossible' ? this.bestEscape : 0,
         isAntigravity: true,
         reducedMotion: this.reducedMotion,
       });
@@ -1384,19 +1494,25 @@ export class Game {
       score: this.score,
       roofIndex: this.currentRoofIndex,
       isDaily: this.isDaily,
+      escapeRoofs: this.difficultyKey === 'impossible' ? this.currentRoofIndex : 0,
     });
     this.bestScore = result.bestScore;
+    if (this.difficultyKey === 'impossible') {
+      this.bestEscape = result.bestEscape;
+    }
     this.pendingNewBestLaugh = Boolean(result.isNewBest);
     this.ui.showGameOver({
       score: this.score,
       bestScore: result.bestScore,
       isNewBest: result.isNewBest,
       diffLabel: this.getDifficultyConfig().label,
+      difficultyKey: this.difficultyKey,
       isDaily: this.isDaily,
       top5: result.top5,
       currentIndex: result.currentIndex,
       perfectLandings: this.perfectLandings,
       maxCombo: this.maxCombo,
+      bestEscape: this.difficultyKey === 'impossible' ? result.bestEscape : 0,
       isAntigravity: false,
       reducedMotion: this.reducedMotion,
     });
@@ -1548,34 +1664,82 @@ export class Game {
           this.triggerGameOver();
         }
       }
+    } else if (this.state === STATE.CAUGHT) {
+      this.caughtElapsed += dt;
+      const u = clamp(this.caughtElapsed / this.caughtDuration, 0, 1);
+      const scoop = this.snowKing.updateScooping(dt, u, this.player.x, this.reducedMotion);
+      this.player.updateScooped(dt, scoop.grabX, scoop.grabY);
+      if (u >= 1) {
+        this.triggerGameOver();
+      }
     }
 
-    if (this.snowKing && this.snowKing.active && this.hasFirstJump) {
-      const isWaiting = this.state === STATE.IDLE || this.state === STATE.GROWING;
-      const caught = this.snowKing.update(
-        dt,
-        this.player.x,
-        isWaiting,
-        this.score,
-        this.reducedMotion
-      );
-      const distToKing = Math.max(0, this.player.x - 1.3 - this.snowKing.x);
-      const frost = clamp(1 - distToKing / 5.2, 0, 0.9);
-      this.ui.setFrost(frost);
+    if (
+      this.snowKing &&
+      this.snowKing.active &&
+      this.state !== STATE.CAUGHT &&
+      this.state !== STATE.FALLING &&
+      this.state !== STATE.GAME_OVER
+    ) {
+      const events = this.snowKing.update(dt, {
+        hasFirstJump: this.hasFirstJump,
+        santaRoofIndex: this.currentRoofIndex,
+        getRoofBlock: (seq) => this.blocks.getBlockBySeqIndex(seq),
+        reducedMotion: this.reducedMotion,
+      });
 
-      if (isWaiting && distToKing < 5.2 && !this.snowKing.entering) {
-        this.heartbeatTimer -= dt;
-        if (this.heartbeatTimer <= 0) {
-          const intensity = clamp(1 - distToKing / 5.2, 0.15, 1);
-          this.audio.playHeartbeat(intensity);
-          this.heartbeatTimer = lerp(0.48, 0.96, clamp(distToKing / 5.2, 0, 1));
+      if (events.roared) {
+        this.audio.playKingRoar();
+      }
+      if (events.leftRoof !== null) {
+        const leftBlk = this.blocks.getBlockBySeqIndex(events.leftRoof);
+        if (leftBlk) {
+          this.blocks.startCrumble(leftBlk);
+        }
+      }
+      if (events.landedRoof !== null) {
+        const landedBlk = this.blocks.getBlockBySeqIndex(events.landedRoof);
+        if (landedBlk) {
+          this.blocks.crackRoof(landedBlk, true);
+          this.enemies.clearBlockEnemy(landedBlk);
+        }
+        this.audio.playRoofCrack();
+        if (!this.reducedMotion) {
+          this.shakeTime = Math.max(this.shakeTime, this.shakeDuration * 0.42);
         }
       }
 
-      if (caught && isWaiting) {
-        this.lives = 0;
-        this.ui.updateLives(0, this.getDifficultyConfig().lives);
-        this.beginFalling('hit', 1.0);
+      const roofsBehind = Math.max(0, this.currentRoofIndex - this.snowKing.roofIndex);
+      this.ui.updateKingDistance(roofsBehind, this.snowKing.stunTimer, true);
+
+      const isClose = this.hasFirstJump && roofsBehind <= 1 && this.snowKing.stunTimer <= 0;
+      this.player.setLookBack(isClose ? 1 : 0);
+
+      const frost = !this.hasFirstJump
+        ? 0
+        : roofsBehind <= 0
+          ? 0.88
+          : roofsBehind === 1
+            ? 0.62
+            : 0.18;
+      this.ui.setFrost(frost);
+
+      if (isClose && !this.snowKing.leaping && !this.snowKing.entering) {
+        this.heartbeatTimer -= dt;
+        if (this.heartbeatTimer <= 0) {
+          this.audio.playHeartbeat(roofsBehind === 0 ? 0.95 : 0.72);
+          this.heartbeatTimer = 0.56;
+        }
+      }
+
+      const canCatchState =
+        this.state === STATE.IDLE || this.state === STATE.GROWING || this.state === STATE.WALKING;
+      if (
+        canCatchState &&
+        this.hasFirstJump &&
+        (events.caught || (!this.snowKing.leaping && this.snowKing.roofIndex >= this.currentRoofIndex))
+      ) {
+        this.enterCaughtState();
       }
     }
 

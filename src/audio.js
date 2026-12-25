@@ -1,4 +1,5 @@
 const MUTE_KEY = 'candy_vault_muted';
+const VOLUME_KEY = 'candy_vault_volume';
 const VOLUME_MUSIC = 0.3;
 const VOLUME_MUSIC_LOWERED = 0.08;
 const VOLUME_GROWING = 0.5;
@@ -55,6 +56,25 @@ function saveMuted(muted) {
   }
 }
 
+function loadVolume() {
+  try {
+    const raw = window.localStorage.getItem(VOLUME_KEY);
+    if (raw === null) return 1.0;
+    const n = Number(raw);
+    return Number.isFinite(n) ? clamp(n, 0, 1) : 1.0;
+  } catch {
+    return 1.0;
+  }
+}
+
+function saveVolume(vol) {
+  try {
+    window.localStorage.setItem(VOLUME_KEY, String(clamp(vol, 0, 1)));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function describeMediaError(mediaError) {
   if (!mediaError) return 'unknown media error';
   const codes = {
@@ -101,6 +121,11 @@ function findStartOffsetSeconds(buffer, threshold = 0.005) {
 export class AudioController {
   constructor() {
     this.muted = loadMuted();
+    this.volume = loadVolume();
+    this.lastNonZeroVolume = this.volume > 0 ? this.volume : 1.0;
+    if (this.volume <= 0) {
+      this.muted = true;
+    }
     this.tabHidden = false;
     this.paused = false;
     this.musicStarted = false;
@@ -182,7 +207,7 @@ export class AudioController {
 
     this.ctx = new AudioCtx();
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : 1.0;
+    this.masterGain.gain.value = this.getEffectiveMasterGain();
     this.masterGain.connect(this.ctx.destination);
 
     const sampleRate = this.ctx.sampleRate || 44100;
@@ -333,10 +358,14 @@ export class AudioController {
     return null;
   }
 
+  getEffectiveMasterGain() {
+    return this.muted ? 0 : clamp(this.volume, 0, 1);
+  }
+
   getTargetMusicVolume() {
     const lowered = this.musicLowered || Boolean(this.fallingSource || this.laughSource);
     const ceiling = lowered ? VOLUME_MUSIC_LOWERED : VOLUME_MUSIC;
-    return ceiling * clamp(this.musicFade, 0, 1);
+    return ceiling * clamp(this.volume, 0, 1) * clamp(this.musicFade, 0, 1);
   }
 
   updateMusicVolume(dt = 0) {
@@ -381,7 +410,7 @@ export class AudioController {
     const ctx = this.resumeContext();
     if (!ctx) return;
     if (this.masterGain) {
-      this.masterGain.gain.value = this.muted ? 0 : 1.0;
+      this.masterGain.gain.value = this.getEffectiveMasterGain();
     }
     this.preloadBuffers();
     if (this.musicStarted && this.bgMusic && this.bgMusic.paused && !this.isAudioBlocked()) {
@@ -515,13 +544,57 @@ export class AudioController {
     }
   }
 
+  setVolume(vol) {
+    const clamped = clamp(Number(vol) || 0, 0, 1);
+    this.volume = clamped;
+    saveVolume(clamped);
+
+    if (clamped > 0) {
+      this.lastNonZeroVolume = clamped;
+      if (this.muted) {
+        this.muted = false;
+        saveMuted(false);
+        this.unlock();
+        this.resumeContext();
+        if (this.bgMusic) {
+          this.bgMusic.muted = false;
+          this.updateMusicVolume(0);
+          if (this.musicStarted && !this.tabHidden && !this.paused) {
+            this.playMusicElement();
+          }
+        }
+      } else {
+        this.updateMusicVolume(0);
+      }
+    } else {
+      this.muted = true;
+      saveMuted(true);
+      this.stopAllEffects();
+      if (this.bgMusic) {
+        this.bgMusic.muted = true;
+        this.bgMusic.pause();
+      }
+    }
+
+    if (this.masterGain && this.ctx) {
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.setTargetAtTime(this.getEffectiveMasterGain(), now, 0.02);
+    }
+
+    return { volume: this.volume, muted: this.muted };
+  }
+
   toggleMute() {
     this.muted = !this.muted;
+    if (!this.muted && this.volume <= 0) {
+      this.volume = this.lastNonZeroVolume > 0 ? this.lastNonZeroVolume : 1.0;
+      saveVolume(this.volume);
+    }
     saveMuted(this.muted);
 
     if (this.masterGain && this.ctx) {
       const now = this.ctx.currentTime;
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1.0, now, 0.02);
+      this.masterGain.gain.setTargetAtTime(this.getEffectiveMasterGain(), now, 0.02);
     }
 
     if (this.muted) {
@@ -853,5 +926,83 @@ export class AudioController {
     this.trackSynth(osc, gain);
     osc.start(now);
     osc.stop(now + 0.82);
+  }
+
+  playKingRoar() {
+    if (this.isAudioBlocked()) return;
+    const ctx = this.resumeContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(118, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.42);
+
+    const sub = ctx.createOscillator();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(64, now);
+    sub.frequency.exponentialRampToValueAtTime(36, now + 0.45);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(540, now);
+    filter.frequency.exponentialRampToValueAtTime(210, now + 0.42);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.48);
+
+    osc.connect(filter);
+    sub.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    this.trackSynth(osc, gain);
+    this.trackSynth(sub, gain);
+    osc.start(now);
+    sub.start(now);
+    osc.stop(now + 0.5);
+    sub.stop(now + 0.5);
+  }
+
+  playRoofCrack() {
+    if (this.isAudioBlocked()) return;
+    const ctx = this.resumeContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(720, now);
+      bp.Q.value = 1.6;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(0.22, now + 0.01);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.masterGain);
+      this.trackSynth(src, ng);
+      src.start(now);
+      src.stop(now + 0.24);
+    }
+
+    const thud = ctx.createOscillator();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(92, now);
+    thud.frequency.exponentialRampToValueAtTime(34, now + 0.22);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.001, now);
+    tg.gain.linearRampToValueAtTime(0.26, now + 0.012);
+    tg.gain.exponentialRampToValueAtTime(0.0005, now + 0.24);
+    thud.connect(tg);
+    tg.connect(this.masterGain);
+    this.trackSynth(thud, tg);
+    thud.start(now);
+    thud.stop(now + 0.26);
   }
 }

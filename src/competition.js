@@ -59,9 +59,9 @@ const SCORES_STORAGE_KEY = 'candy_vault_scores_v2';
 
 function defaultStore() {
   return {
-    easy: { top5: [], bestRoof: null },
-    hard: { top5: [], bestRoof: null },
-    impossible: { top5: [], bestRoof: null },
+    easy: { top5: [], bestRoof: null, bestEscape: 0 },
+    hard: { top5: [], bestRoof: null, bestEscape: 0 },
+    impossible: { top5: [], bestRoof: null, bestEscape: 0 },
   };
 }
 
@@ -81,6 +81,10 @@ export function loadCompetitionStore() {
           Number.isFinite(parsed[key].bestRoof) && parsed[key].bestRoof > 0
             ? parsed[key].bestRoof
             : null;
+        out[key].bestEscape =
+          Number.isFinite(parsed[key].bestEscape) && parsed[key].bestEscape > 0
+            ? parsed[key].bestEscape
+            : 0;
       }
     }
     return out;
@@ -108,6 +112,11 @@ export function getBestRoof(difficultyKey, store = loadCompetitionStore()) {
   return bucket ? bucket.bestRoof : null;
 }
 
+export function getBestEscape(difficultyKey = 'impossible', store = loadCompetitionStore()) {
+  const bucket = store[difficultyKey];
+  return bucket && Number.isFinite(bucket.bestEscape) ? bucket.bestEscape : 0;
+}
+
 export function getTop5(difficultyKey, store = loadCompetitionStore()) {
   const bucket = store[difficultyKey];
   return bucket ? bucket.top5 : [];
@@ -115,13 +124,16 @@ export function getTop5(difficultyKey, store = loadCompetitionStore()) {
 
 /**
  * Records a completed run into the difficulty's top-5 leaderboard
- * and updates the roof index where the best run ended.
+ * and updates the roof index / longest escape where applicable.
  */
-export function recordRunScore({ difficultyKey, score, roofIndex, isDaily }) {
+export function recordRunScore({ difficultyKey, score, roofIndex, isDaily, escapeRoofs = 0 }) {
   const store = loadCompetitionStore();
-  const bucket = store[difficultyKey] || { top5: [], bestRoof: null };
+  const bucket = store[difficultyKey] || { top5: [], bestRoof: null, bestEscape: 0 };
   const prevBest = bucket.top5.length > 0 ? bucket.top5[0].score : 0;
   const isNewBest = score > prevBest;
+  const prevBestEscape = Number.isFinite(bucket.bestEscape) ? bucket.bestEscape : 0;
+  const safeEscape = Math.max(0, Math.floor(escapeRoofs || 0));
+  const isNewBestEscape = safeEscape > prevBestEscape;
   let currentIndex = -1;
 
   if (score > 0) {
@@ -142,6 +154,10 @@ export function recordRunScore({ difficultyKey, score, roofIndex, isDaily }) {
     }
   }
 
+  if (isNewBestEscape) {
+    bucket.bestEscape = safeEscape;
+  }
+
   store[difficultyKey] = bucket;
   saveCompetitionStore(store);
 
@@ -151,6 +167,8 @@ export function recordRunScore({ difficultyKey, score, roofIndex, isDaily }) {
     top5: bucket.top5,
     currentIndex,
     bestRoof: bucket.bestRoof,
+    bestEscape: bucket.bestEscape,
+    isNewBestEscape,
   };
 }
 

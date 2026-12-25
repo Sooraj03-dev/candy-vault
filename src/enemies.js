@@ -407,8 +407,9 @@ export class EnemyManager {
 
 /**
  * Giant Snow King boss for Impossible mode:
- * rises behind Santa with an entrance animation, advances while waiting,
- * and gets pushed back on each successful landing.
+ * chases Santa from roof to roof starting 2 roofs behind after the first jump,
+ * crouches and roars before leaping, cracks roofs on impact, gets stunned on
+ * Perfect landings, and scoops Santa up on a catch.
  */
 export class SnowKing {
   constructor(scene) {
@@ -417,16 +418,42 @@ export class SnowKing {
     this.bodyPivot = new THREE.Group();
     this.root.add(this.bodyPivot);
 
+    this.burstGroup = new THREE.Group();
+    this.scene.add(this.burstGroup);
+
     this.buildMesh();
+    this.initBurstPool();
     this.root.visible = false;
     this.scene.add(this.root);
 
     this.active = false;
     this.entering = false;
     this.enterElapsed = 0;
-    this.enterDuration = 1.05;
-    this.x = -8;
-    this.targetPushX = -8;
+    this.enterDuration = 0.85;
+
+    this.roofIndex = -2;
+    this.fromRoofIndex = -2;
+    this.toRoofIndex = -1;
+    this.x = -8.2;
+    this.y = 0;
+
+    this.baseInterval = 5.0;
+    this.minInterval = 3.35;
+    this.landings = 0;
+    this.waitTimer = 0;
+    this.stunTimer = 0;
+    this.crouchDuration = 0.68;
+    this.leapDuration = 0.42;
+    this.activeLeapDuration = 0.42;
+    this.roaredForThisLeap = false;
+
+    this.leaping = false;
+    this.leapElapsed = 0;
+    this.leapStartX = -8.2;
+    this.leapEndX = -5.0;
+
+    this.scooping = false;
+    this.eyeRedMix = 0;
     this.elapsed = 0;
   }
 
@@ -443,7 +470,9 @@ export class SnowKing {
       emissiveIntensity: 0.3,
       roughness: 0.8,
     });
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x7ef2ff });
+    this.eyeColorCold = new THREE.Color(0x7ef2ff);
+    this.eyeColorAngry = new THREE.Color(0xff2336);
+    this.eyeMat = new THREE.MeshBasicMaterial({ color: 0x7ef2ff });
     const crownMat = new THREE.MeshStandardMaterial({
       color: 0xffc857,
       emissive: 0x7a4e00,
@@ -452,32 +481,56 @@ export class SnowKing {
       metalness: 0.6,
     });
 
-    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.35, 1.75, 12), cloakMat);
-    lower.position.y = 0.88;
-    const torso = new THREE.Mesh(new THREE.SphereGeometry(1.05, 14, 12), iceMat);
-    torso.position.y = 1.95;
-    const shoulderL = new THREE.Mesh(new THREE.SphereGeometry(0.48, 10, 10), iceMat);
-    shoulderL.position.set(0.15, 2.35, 0.82);
-    const shoulderR = new THREE.Mesh(new THREE.SphereGeometry(0.48, 10, 10), iceMat);
-    shoulderR.position.set(0.15, 2.35, -0.82);
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.32, 1.72, 12), cloakMat);
+    lower.position.y = 0.86;
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(1.02, 14, 12), iceMat);
+    torso.position.y = 1.92;
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.68, 14, 12), iceMat);
-    head.position.set(0.1, 3.05, 0);
+    const shoulderL = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 10), iceMat);
+    shoulderL.position.set(0.14, 2.34, 0.84);
+    const shoulderR = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 10), iceMat);
+    shoulderR.position.set(0.14, 2.34, -0.84);
 
-    // Steady glowing ice eyes (no rapid flashing)
-    const eyeGeo = new THREE.SphereGeometry(0.095, 8, 8);
-    const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeL.position.set(0.7, 3.12, 0.22);
-    const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeR.position.set(0.7, 3.12, -0.22);
+    // Articulated arms for roaring, leaping, and scooping Santa
+    const armGeo = new THREE.CapsuleGeometry(0.22, 0.82, 6, 8);
+    const clawGeo = new THREE.SphereGeometry(0.26, 8, 8);
 
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.12, 0.62), cloakMat);
-    brow.position.set(0.68, 3.26, 0);
-    brow.rotation.z = -0.18;
+    this.armPivotL = new THREE.Group();
+    this.armPivotL.position.set(0.16, 2.3, 0.96);
+    const armL = new THREE.Mesh(armGeo, iceMat);
+    armL.position.set(0, -0.52, 0);
+    const handL = new THREE.Mesh(clawGeo, cloakMat);
+    handL.position.set(0.08, -1.02, 0);
+    this.armPivotL.add(armL, handL);
+
+    this.armPivotR = new THREE.Group();
+    this.armPivotR.position.set(0.16, 2.3, -0.96);
+    const armR = new THREE.Mesh(armGeo, iceMat);
+    armR.position.set(0, -0.52, 0);
+    const handR = new THREE.Mesh(clawGeo, cloakMat);
+    handR.position.set(0.08, -1.02, 0);
+    this.armPivotR.add(armR, handR);
+
+    this.headGroup = new THREE.Group();
+    this.headGroup.position.set(0.1, 3.04, 0);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.66, 14, 12), iceMat);
+
+    // Glowing ice-to-crimson eyes (never rapid flashing)
+    const eyeGeo = new THREE.SphereGeometry(0.105, 8, 8);
+    const eyeL = new THREE.Mesh(eyeGeo, this.eyeMat);
+    eyeL.position.set(0.6, 0.08, 0.22);
+    const eyeR = new THREE.Mesh(eyeGeo, this.eyeMat);
+    eyeR.position.set(0.6, 0.08, -0.22);
+
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.62), cloakMat);
+    brow.position.set(0.58, 0.22, 0);
+    brow.rotation.z = -0.2;
+    this.brow = brow;
 
     // Jagged ice-gold crown
     const crownGroup = new THREE.Group();
-    crownGroup.position.set(0.1, 3.68, 0);
+    crownGroup.position.set(0, 0.62, 0);
     const spikeGeo = new THREE.ConeGeometry(0.14, 0.56, 6);
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
@@ -487,66 +540,338 @@ export class SnowKing {
       crownGroup.add(spike);
     }
 
-    this.bodyPivot.add(lower, torso, shoulderL, shoulderR, head, eyeL, eyeR, brow, crownGroup);
+    // Swirling stun crystals around crown when stunned by Perfect landings
+    this.stunHaloGroup = new THREE.Group();
+    this.stunHaloGroup.position.set(0, 1.05, 0);
+    const shardGeo = new THREE.OctahedronGeometry(0.16, 0);
+    const shardMat = new THREE.MeshBasicMaterial({ color: 0xffc857 });
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const shard = new THREE.Mesh(shardGeo, shardMat);
+      shard.position.set(Math.cos(a) * 0.72, 0, Math.sin(a) * 0.72);
+      this.stunHaloGroup.add(shard);
+    }
+    this.stunHaloGroup.visible = false;
+
+    this.headGroup.add(head, eyeL, eyeR, brow, crownGroup, this.stunHaloGroup);
+
+    this.bodyPivot.add(
+      lower,
+      torso,
+      shoulderL,
+      shoulderR,
+      this.armPivotL,
+      this.armPivotR,
+      this.headGroup
+    );
+  }
+
+  initBurstPool() {
+    const geo = new THREE.SphereGeometry(0.16, 6, 5);
+    this.burstPool = [];
+    for (let i = 0; i < 28; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xf3f7ff,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.visible = false;
+      this.burstGroup.add(mesh);
+      this.burstPool.push({
+        mesh,
+        mat,
+        active: false,
+        life: 0,
+        maxLife: 0.65,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+      });
+    }
+  }
+
+  spawnLandingBurst(x, count = 14) {
+    let spawned = 0;
+    for (let i = 0; i < this.burstPool.length && spawned < count; i++) {
+      const p = this.burstPool[i];
+      if (p.active) continue;
+      p.active = true;
+      p.life = 0;
+      p.maxLife = 0.45 + Math.random() * 0.35;
+      const side = (Math.random() - 0.5) * 2.2;
+      p.vx = side * 2.5;
+      p.vy = 2.0 + Math.random() * 2.8;
+      p.vz = (Math.random() - 0.5) * 2.0;
+      p.mesh.position.set(x + side * 0.3, 0.12, -0.78 + (Math.random() - 0.5) * 0.6);
+      p.mesh.scale.setScalar(0.75 + Math.random() * 0.85);
+      p.mat.opacity = 0.92;
+      p.mesh.visible = true;
+      spawned += 1;
+    }
+  }
+
+  updateBursts(dt) {
+    for (let i = 0; i < this.burstPool.length; i++) {
+      const p = this.burstPool[i];
+      if (!p.active) continue;
+      p.life += dt;
+      const t = p.life / p.maxLife;
+      if (t >= 1) {
+        p.active = false;
+        p.mesh.visible = false;
+        continue;
+      }
+      p.vy -= 14 * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.scale.setScalar(0.8 + t * 0.9);
+      p.mat.opacity = 0.92 * (1 - t);
+    }
   }
 
   hide() {
     this.active = false;
     this.entering = false;
+    this.leaping = false;
+    this.scooping = false;
+    this.stunTimer = 0;
+    this.waitTimer = 0;
     this.root.visible = false;
+    if (this.stunHaloGroup) {
+      this.stunHaloGroup.visible = false;
+    }
+    if (this.burstPool) {
+      for (let i = 0; i < this.burstPool.length; i++) {
+        this.burstPool[i].active = false;
+        this.burstPool[i].mesh.visible = false;
+      }
+    }
   }
 
-  startEntrance(santaX, offscreenLeftX = null) {
+  startForChase(startRoofBlock, minInterval = 3.35) {
     this.active = true;
     this.entering = true;
     this.enterElapsed = 0;
-    this.x = offscreenLeftX !== null ? Math.min(offscreenLeftX, santaX - 7.8) : santaX - 8.5;
-    this.targetPushX = this.x;
-    this.root.position.set(this.x, -8.5, -0.78);
-    this.bodyPivot.rotation.set(0, 0, 0);
+    this.minInterval = minInterval;
+    this.landings = 0;
+    this.roofIndex = startRoofBlock ? startRoofBlock.seqIndex : -2;
+    this.fromRoofIndex = this.roofIndex;
+    this.toRoofIndex = this.roofIndex + 1;
+    this.x = startRoofBlock ? startRoofBlock.centerX - 0.14 : -8.2;
+    this.y = -8.5;
+    this.waitTimer = 0;
+    this.stunTimer = 0;
+    this.roaredForThisLeap = false;
+    this.leaping = false;
+    this.leapElapsed = 0;
+    this.scooping = false;
+    this.eyeRedMix = 0;
+    this.eyeMat.color.copy(this.eyeColorCold);
+
+    this.bodyPivot.scale.set(1, 1, 1);
+    this.bodyPivot.rotation.set(0, 0, -0.05);
+    this.headGroup.rotation.set(0, 0, 0);
+    this.armPivotL.rotation.set(0, 0, 0.25);
+    this.armPivotR.rotation.set(0, 0, 0.25);
+    this.stunHaloGroup.visible = false;
+    this.root.position.set(this.x, this.y, -0.82);
     this.root.visible = true;
   }
 
-  pushBack(santaX, offscreenLeftX = null) {
-    if (!this.active) return;
-    const minVisibleX = offscreenLeftX !== null ? Math.min(offscreenLeftX, santaX - 7.8) : santaX - 7.8;
-    const maxPushX = santaX - 5.2;
-    this.targetPushX = Math.max(minVisibleX, Math.min(maxPushX, this.x - 3.2));
+  setLandingsCount(landings) {
+    this.landings = Math.max(0, landings);
   }
 
-  update(dt, santaX, isWaiting, score, reducedMotion = false) {
-    if (!this.active) return false;
+  getCurrentInterval() {
+    const speedSteps = Math.floor(this.landings / 5);
+    return Math.max(this.minInterval, this.baseInterval - speedSteps * 0.3);
+  }
+
+  stun(seconds = 2.0) {
+    if (!this.active) return;
+    this.stunTimer = Math.max(this.stunTimer, seconds);
+    this.roaredForThisLeap = false;
+    if (!this.leaping) {
+      const cap = Math.max(0, this.getCurrentInterval() - this.crouchDuration - 0.2);
+      this.waitTimer = Math.min(this.waitTimer, cap);
+    }
+  }
+
+  startLeap(getRoofBlock, fastCatchup = false) {
+    this.fromRoofIndex = this.roofIndex;
+    this.toRoofIndex = this.roofIndex + 1;
+    const toBlk = getRoofBlock ? getRoofBlock(this.toRoofIndex) : null;
+    this.leapStartX = this.x;
+    this.leapEndX = toBlk ? toBlk.centerX - 0.14 : this.x + 3.4;
+    this.leaping = true;
+    this.leapElapsed = 0;
+    this.activeLeapDuration = fastCatchup ? 0.3 : this.leapDuration;
+    this.waitTimer = 0;
+    this.roaredForThisLeap = false;
+    return this.fromRoofIndex;
+  }
+
+  update(dt, { hasFirstJump = false, santaRoofIndex = 0, getRoofBlock = null, reducedMotion = false } = {}) {
+    this.updateBursts(dt);
+    const events = {
+      roared: false,
+      leftRoof: null,
+      landedRoof: null,
+      caught: false,
+    };
+    if (!this.active) return events;
     this.elapsed += dt;
 
     if (this.entering) {
-      this.enterElapsed += dt;
-      const t = Math.min(1, this.enterElapsed / this.enterDuration);
+      this.enterElapsed += dt * (hasFirstJump ? 1.6 : 1.0);
+      const t = clamp(this.enterElapsed / this.enterDuration, 0, 1);
       const ease = 1 - Math.pow(1 - t, 3);
-      const y = lerp(-8.5, -0.35, ease);
-      this.root.position.set(this.x, y, -0.78);
+      const startBlk = getRoofBlock ? getRoofBlock(this.roofIndex) : null;
+      if (startBlk) {
+        this.x = startBlk.centerX - 0.14;
+      }
+      this.y = lerp(-8.5, 0, ease);
+      this.root.position.set(this.x, this.y, -0.82);
       if (t >= 1) {
         this.entering = false;
+        this.y = 0;
       }
-      return false;
+      if (!hasFirstJump || this.entering) {
+        return events;
+      }
     }
 
-    const catchStopX = santaX - 1.3;
-    if (this.targetPushX < this.x) {
-      this.x = lerp(this.x, this.targetPushX, 1 - Math.exp(-8 * dt));
-      if (Math.abs(this.x - this.targetPushX) < 0.05) {
-        this.targetPushX = this.x;
+    if (!hasFirstJump) {
+      const startBlk = getRoofBlock ? getRoofBlock(this.roofIndex) : null;
+      if (startBlk) {
+        this.x = startBlk.centerX - 0.14;
       }
-    } else if (isWaiting) {
-      const speed = Math.min(1.15, 0.82 + score * 0.0035);
-      this.x = Math.min(catchStopX, this.x + speed * dt);
-      this.targetPushX = this.x;
+      const idleBob = reducedMotion ? 0 : Math.sin(this.elapsed * 2.4) * 0.08;
+      this.root.position.set(this.x, idleBob, -0.82);
+      this.bodyPivot.rotation.z = -0.06;
+      return events;
     }
 
-    const bob = reducedMotion ? 0 : Math.sin(this.elapsed * 3.0) * 0.14;
-    // Seated at z = -0.78 behind Santa (z = 0) and capped at catchStopX so he never covers Santa
-    this.root.position.set(Math.min(this.x, catchStopX), -0.35 + bob, -0.78);
-    this.bodyPivot.rotation.z = reducedMotion ? -0.05 : -0.08 + Math.sin(this.elapsed * 2.2) * 0.04;
+    const roofsBehind = santaRoofIndex - this.roofIndex;
+    const isClose = roofsBehind <= 1;
+    this.eyeRedMix = lerp(this.eyeRedMix, isClose ? 1 : 0, 1 - Math.exp(-8 * dt));
+    this.eyeMat.color.copy(this.eyeColorCold).lerp(this.eyeColorAngry, this.eyeRedMix);
+    this.brow.rotation.z = -0.2 - this.eyeRedMix * 0.22;
 
-    return this.x >= catchStopX;
+    if (this.stunTimer > 0 && !this.leaping) {
+      this.stunTimer = Math.max(0, this.stunTimer - dt);
+    }
+    this.stunHaloGroup.visible = this.stunTimer > 0;
+    if (this.stunHaloGroup.visible && !reducedMotion) {
+      this.stunHaloGroup.rotation.y += dt * 4.5;
+    }
+
+    if (this.leaping) {
+      this.leapElapsed += dt;
+      const u = clamp(this.leapElapsed / this.activeLeapDuration, 0, 1);
+      const toBlk = getRoofBlock ? getRoofBlock(this.toRoofIndex) : null;
+      const targetX = toBlk ? toBlk.centerX - 0.14 : this.leapEndX;
+      this.x = lerp(this.leapStartX, targetX, u);
+      this.y = Math.sin(u * Math.PI) * 2.2;
+
+      this.root.position.set(this.x, this.y, -0.82);
+      this.bodyPivot.scale.set(1.04, 0.96 + Math.sin(u * Math.PI) * 0.1, 1);
+      this.bodyPivot.rotation.z = -0.22 + u * 0.12;
+      this.headGroup.rotation.z = 0.05;
+      this.armPivotL.rotation.set(0, 0, 1.35 - u * 0.5);
+      this.armPivotR.rotation.set(0, 0, 1.15 - u * 0.5);
+
+      if (u >= 1) {
+        this.leaping = false;
+        this.roofIndex = this.toRoofIndex;
+        this.x = targetX;
+        this.y = 0;
+        this.waitTimer = 0;
+        this.roaredForThisLeap = false;
+        this.bodyPivot.scale.set(1.12, 0.86, 1);
+        this.spawnLandingBurst(this.x, reducedMotion ? 6 : 14);
+        events.landedRoof = this.roofIndex;
+        if (this.roofIndex >= santaRoofIndex) {
+          events.caught = true;
+        }
+      }
+      return events;
+    }
+
+    const currentBlk = getRoofBlock ? getRoofBlock(this.roofIndex) : null;
+    if (currentBlk) {
+      this.x = currentBlk.centerX - 0.14;
+    }
+
+    // Clamp trailing distance: never fall more than 2 roofs behind Santa
+    if (roofsBehind > 2) {
+      events.leftRoof = this.startLeap(getRoofBlock, true);
+      return events;
+    }
+
+    const interval = this.getCurrentInterval();
+    if (this.stunTimer <= 0) {
+      this.waitTimer += dt;
+      const timeToLeap = interval - this.waitTimer;
+      if (timeToLeap <= this.crouchDuration && timeToLeap > 0) {
+        if (!this.roaredForThisLeap) {
+          this.roaredForThisLeap = true;
+          events.roared = true;
+        }
+        const crouchU = clamp(1 - timeToLeap / this.crouchDuration, 0, 1);
+        this.bodyPivot.scale.set(1 + crouchU * 0.12, 1 - crouchU * 0.16, 1);
+        this.bodyPivot.rotation.z = -0.18 * crouchU;
+        this.headGroup.rotation.z = 0.28 * crouchU;
+        this.armPivotL.rotation.set(0, 0, 0.5 + crouchU * 0.8);
+        this.armPivotR.rotation.set(0, 0, 0.4 + crouchU * 0.7);
+      } else {
+        this.bodyPivot.scale.x = lerp(this.bodyPivot.scale.x, 1, 1 - Math.exp(-10 * dt));
+        this.bodyPivot.scale.y = lerp(this.bodyPivot.scale.y, 1, 1 - Math.exp(-10 * dt));
+        this.bodyPivot.rotation.z = reducedMotion
+          ? -0.05
+          : -0.08 + Math.sin(this.elapsed * 2.4) * 0.04;
+        this.headGroup.rotation.z = 0;
+        this.armPivotL.rotation.set(0, 0, 0.35 + Math.sin(this.elapsed * 2.8) * 0.12);
+        this.armPivotR.rotation.set(0, 0, 0.25 - Math.sin(this.elapsed * 2.8) * 0.12);
+      }
+
+      if (this.waitTimer >= interval) {
+        events.leftRoof = this.startLeap(getRoofBlock, false);
+        return events;
+      }
+    } else {
+      // Stunned shiver animation
+      const shiver = reducedMotion ? 0 : Math.sin(this.elapsed * 22) * 0.04;
+      this.bodyPivot.scale.set(1.04, 0.92, 1);
+      this.bodyPivot.rotation.z = 0.08 + shiver;
+      this.headGroup.rotation.z = -0.16;
+      this.armPivotL.rotation.set(0, 0, -0.35);
+      this.armPivotR.rotation.set(0, 0, -0.35);
+    }
+
+    const bob = reducedMotion || this.stunTimer > 0 ? 0 : Math.sin(this.elapsed * 3.0) * 0.09;
+    // Seated at z = -0.82 behind Santa (z = 0) so he never covers Santa
+    this.root.position.set(this.x, bob, -0.82);
+    return events;
+  }
+
+  updateScooping(dt, u, santaX, reducedMotion = false) {
+    this.updateBursts(dt);
+    this.scooping = true;
+    const lungeX = lerp(this.x, santaX - 0.85, clamp(u * 2.4, 0, 1));
+    const armSweep = u < 0.45 ? lerp(-0.4, 0.95, u / 0.45) : lerp(0.95, 1.55, (u - 0.45) / 0.55);
+    this.bodyPivot.scale.set(1.04, 1.02, 1);
+    this.bodyPivot.rotation.z = lerp(-0.14, 0.04, u);
+    this.headGroup.rotation.z = lerp(0.18, 0.06, u);
+    this.armPivotL.rotation.set(0.3, 0, armSweep);
+    this.armPivotR.rotation.set(-0.2, 0, armSweep * 0.92);
+    const bounce = reducedMotion ? 0 : Math.sin(u * Math.PI) * 0.22;
+    this.root.position.set(lungeX, bounce, -0.82);
+
+    const grabX = lungeX + 0.78;
+    const grabY = u < 0.3 ? lerp(0, 0.55, u / 0.3) : lerp(0.55, 2.35, (u - 0.3) / 0.7);
+    return { grabX, grabY };
   }
 }

@@ -6,17 +6,19 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>Candy Vault — Festive Christmas Pole-Vault Game</title>
+    <title>Candy Vault ✦ Snowy Rooftop Vault</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta
       name="description"
-      content="Hold to grow a candy cane and vault Santa across snowy Christmas rooftops. Endless 3D festive arcade challenge with daily runs and Easter eggs."
+      content="Hold to grow a candy cane and vault Santa across snowy midnight rooftops. A festive 3D Christmas arcade challenge."
     />
     <meta name="theme-color" content="#101C3F" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Candy Vault" />
+    <meta property="og:title" content="Candy Vault ✦ Snowy Rooftop Vault" />
     <meta
       property="og:description"
-      content="Hold to grow a candy cane and vault Santa across snowy Christmas rooftops!"
+      content="Hold to grow a candy cane and vault Santa across snowy midnight rooftops under the winter stars."
     />
     <meta property="og:image" content="/preview.png" />
     <meta property="og:image:width" content="1200" />
@@ -212,6 +214,95 @@
         pointer-events: none;
       }
 
+      .volume-bar {
+        --vol-pct: 100%;
+        height: 48px;
+        width: 122px;
+        padding: 0 12px;
+        border-radius: 14px;
+        border: 2px solid var(--gold);
+        background: var(--midnight);
+        box-shadow: 0 4px 0 var(--midnight-deep);
+        display: inline-flex;
+        align-items: center;
+        pointer-events: auto;
+        transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+          box-shadow 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+          background-color 0.15s ease;
+      }
+
+      .volume-bar:hover {
+        background: #172a5c;
+      }
+
+      .volume-bar:focus-within {
+        outline: 3px solid var(--gold);
+        outline-offset: 3px;
+      }
+
+      .volume-slider {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 28px;
+        background: transparent;
+        cursor: pointer;
+        margin: 0;
+        touch-action: pan-x;
+      }
+
+      .volume-slider:focus {
+        outline: none;
+      }
+
+      .volume-slider::-webkit-slider-runnable-track {
+        height: 8px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, var(--gold) var(--vol-pct), #09122d var(--vol-pct));
+        border: 1px solid rgba(243, 247, 255, 0.24);
+      }
+
+      .volume-slider::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 18px;
+        height: 18px;
+        margin-top: -6px;
+        border-radius: 50%;
+        background: var(--snow);
+        border: 2px solid var(--midnight-deep);
+        box-shadow: 0 2px 0 rgba(11, 20, 48, 0.8);
+        transition: transform 0.12s ease;
+      }
+
+      .volume-slider::-webkit-slider-thumb:hover,
+      .volume-slider:active::-webkit-slider-thumb {
+        transform: scale(1.14);
+        background: var(--gold);
+      }
+
+      .volume-slider::-moz-range-track {
+        height: 8px;
+        border-radius: 999px;
+        background: #09122d;
+        border: 1.5px solid rgba(243, 247, 255, 0.22);
+      }
+
+      .volume-slider::-moz-range-progress {
+        height: 8px;
+        border-radius: 999px;
+        background: var(--gold);
+      }
+
+      .volume-slider::-moz-range-thumb {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--snow);
+        border: 2px solid var(--midnight-deep);
+        box-shadow: 0 2px 0 rgba(11, 20, 48, 0.8);
+      }
+
       /* Unified chunky tactile button base */
       .candy-btn,
       .btn-secondary,
@@ -318,9 +409,7 @@
       }
 
       .icon-btn.hidden {
-        opacity: 0;
-        visibility: hidden;
-        pointer-events: none;
+        display: none;
       }
 
       .btn-icon {
@@ -330,8 +419,10 @@
       }
 
       .icon-btn svg {
+        display: block;
         width: 22px;
         height: 22px;
+        flex-shrink: 0;
         fill: currentColor;
       }
 
@@ -385,6 +476,72 @@
         color: var(--gold);
         line-height: 1.1;
         text-shadow: 0 2px 0 var(--midnight);
+      }
+
+      .king-bar {
+        margin-top: 6px;
+        width: 142px;
+        padding: 4px 8px;
+        border-radius: 9px;
+        background: rgba(16, 28, 63, 0.92);
+        border: 2px solid var(--gold);
+        box-shadow: 0 3px 0 var(--midnight-deep);
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 3px;
+      }
+
+      .king-bar.hidden {
+        display: none;
+      }
+
+      .king-bar.close {
+        border-color: var(--cranberry);
+      }
+
+      .king-bar.stunned {
+        border-color: #7ae2ff;
+      }
+
+      .king-bar-track {
+        width: 100%;
+        height: 7px;
+        border-radius: 4px;
+        background: #0b1430;
+        overflow: hidden;
+      }
+
+      .king-bar-fill {
+        height: 100%;
+        width: 100%;
+        border-radius: 4px;
+        background: var(--gold);
+        transition: width 0.18s ease, background-color 0.2s ease;
+      }
+
+      .king-bar.close .king-bar-fill {
+        background: var(--cranberry);
+      }
+
+      .king-bar.stunned .king-bar-fill {
+        background: #7ae2ff;
+      }
+
+      .king-bar-label {
+        font-size: 0.78rem;
+        font-weight: 800;
+        line-height: 1.05;
+        color: var(--snow);
+        text-align: center;
+      }
+
+      .king-bar.close .king-bar-label {
+        color: #ff9aa4;
+      }
+
+      .king-bar.stunned .king-bar-label {
+        color: #a8eeff;
       }
 
       .combo-counter {
@@ -1127,6 +1284,17 @@
         gap: 8px;
       }
 
+      .gameover-escape-line {
+        font-size: 0.94rem;
+        font-weight: 800;
+        color: var(--gold);
+        line-height: 1.15;
+      }
+
+      .gameover-escape-line.hidden {
+        display: none;
+      }
+
       .mini-stat-box {
         padding: 7px 10px;
         border-radius: 12px;
@@ -1236,6 +1404,37 @@
         gap: 10px;
       }
 
+      @media (max-width: 600px) {
+        .hud-right {
+          gap: 8px;
+        }
+
+        .volume-bar {
+          width: 96px;
+          height: 48px;
+          padding: 0 10px;
+        }
+
+        .hud-right:has(#pause-btn:not(.hidden)) {
+          flex-wrap: wrap;
+          justify-content: flex-end;
+          max-width: 120px;
+        }
+
+        .hud-right:has(#pause-btn:not(.hidden)) #pause-btn {
+          order: 1;
+        }
+
+        .hud-right:has(#pause-btn:not(.hidden)) #mute-btn {
+          order: 2;
+        }
+
+        .hud-right:has(#pause-btn:not(.hidden)) .volume-bar {
+          order: 3;
+          width: 104px;
+        }
+      }
+
       @media (prefers-reduced-motion: reduce) {
         *,
         *::before,
@@ -1287,6 +1486,19 @@
             </svg>
           </button>
 
+          <div class="volume-bar" id="volume-bar">
+            <input
+              type="range"
+              class="volume-slider"
+              id="volume-slider"
+              min="0"
+              max="100"
+              step="1"
+              value="100"
+              aria-label="Sound volume"
+            />
+          </div>
+
           <button class="icon-btn" id="mute-btn" type="button" aria-label="Toggle sound">
             <svg id="icon-sound-on" viewBox="0 0 24 24">
               <path
@@ -1305,6 +1517,12 @@
       <div class="score-center hidden" id="score-center">
         <div class="score-value" id="hud-score">0</div>
         <div class="score-diff" id="hud-diff">Easy</div>
+        <div class="king-bar hidden" id="king-bar" aria-label="Snow King distance">
+          <div class="king-bar-track">
+            <div class="king-bar-fill" id="king-bar-fill"></div>
+          </div>
+          <div class="king-bar-label" id="king-bar-label">Snow King: 2 roofs</div>
+        </div>
         <div class="combo-counter" id="combo-counter">Combo x2</div>
       </div>
 
@@ -1332,6 +1550,7 @@
             </svg>
             <h1 class="game-title">Candy Vault</h1>
           </div>
+          <p class="start-tagline">Vault across snowy rooftops under the winter stars.</p>
         </div>
 
         <button class="candy-btn" id="tap-begin-btn" type="button">
@@ -1409,6 +1628,7 @@
             <div class="new-best-ribbon hidden" id="new-best-pill">New best!</div>
             <div class="gameover-confetti" id="gameover-confetti" aria-hidden="true"></div>
           </div>
+          <div class="gameover-escape-line hidden" id="over-escape-line">Longest escape: 0 roofs</div>
           <div class="gameover-mini-stats">
             <div class="mini-stat-box">
               <div class="stat-value" id="over-perfects">0</div>

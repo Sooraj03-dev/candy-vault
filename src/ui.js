@@ -13,6 +13,7 @@ export class UIController {
     onRestart,
     onMenu,
     onToggleMute,
+    onChangeVolume,
     onPause,
     onResume,
     onExitToMenu,
@@ -25,6 +26,9 @@ export class UIController {
     this.scoreCenter = document.getElementById('score-center');
     this.scoreEl = document.getElementById('hud-score');
     this.diffEl = document.getElementById('hud-diff');
+    this.kingBar = document.getElementById('king-bar');
+    this.kingBarFill = document.getElementById('king-bar-fill');
+    this.kingBarLabel = document.getElementById('king-bar-label');
     this.comboCounter = document.getElementById('combo-counter');
     this.bestTag = document.getElementById('best-tag');
     this.bestEl = document.getElementById('hud-best');
@@ -61,6 +65,7 @@ export class UIController {
     this.gameoverMode = document.getElementById('gameover-mode');
     this.overScoreEl = document.getElementById('over-score');
     this.overBestLine = document.getElementById('over-best-line');
+    this.overEscapeLine = document.getElementById('over-escape-line');
     this.newBestPill = document.getElementById('new-best-pill');
     this.gameoverConfetti = document.getElementById('gameover-confetti');
     this.overPerfectsEl = document.getElementById('over-perfects');
@@ -73,6 +78,8 @@ export class UIController {
     this.gameoverMenuBtn = document.getElementById('gameover-menu-btn');
 
     this.muteBtn = document.getElementById('mute-btn');
+    this.volumeBar = document.getElementById('volume-bar');
+    this.volumeSlider = document.getElementById('volume-slider');
     this.iconSoundOn = document.getElementById('icon-sound-on');
     this.iconSoundOff = document.getElementById('icon-sound-off');
 
@@ -96,6 +103,29 @@ export class UIController {
       this.setMuted(muted);
       this.muteBtn.blur();
     });
+
+    if (this.volumeBar) {
+      this.volumeBar.addEventListener('pointerdown', stopProp);
+      this.volumeBar.addEventListener('click', stopProp);
+    }
+
+    if (this.volumeSlider) {
+      this.volumeSlider.addEventListener('pointerdown', stopProp);
+      this.volumeSlider.addEventListener('click', stopProp);
+      this.volumeSlider.addEventListener('input', (e) => {
+        e.stopPropagation();
+        if (!onChangeVolume) return;
+        const pct = Number(this.volumeSlider.value);
+        const res = onChangeVolume(pct / 100);
+        if (res) {
+          this.setVolume(res.volume, res.muted);
+        }
+      });
+      this.volumeSlider.addEventListener('change', (e) => {
+        e.stopPropagation();
+        this.volumeSlider.blur();
+      });
+    }
 
     if (this.pauseBtn) {
       this.pauseBtn.addEventListener('pointerdown', stopProp);
@@ -293,6 +323,19 @@ export class UIController {
     }
   }
 
+  setVolume(volume, muted = false) {
+    const clamped = Math.max(0, Math.min(1, Number(volume) || 0));
+    const displayPct = muted ? 0 : Math.round(clamped * 100);
+    if (this.volumeBar && this.volumeBar.style && typeof this.volumeBar.style.setProperty === 'function') {
+      this.volumeBar.style.setProperty('--vol-pct', `${displayPct}%`);
+    }
+    if (this.volumeSlider) {
+      this.volumeSlider.value = String(displayPct);
+      this.volumeSlider.setAttribute('aria-valuetext', `${displayPct}%`);
+      this.volumeSlider.title = `Volume: ${displayPct}%`;
+    }
+  }
+
   setFrost(intensity) {
     if (!this.frostOverlay) return;
     this.frostOverlay.style.opacity = String(Math.max(0, Math.min(1, intensity)));
@@ -352,6 +395,7 @@ export class UIController {
     if (this.skipBtn) this.skipBtn.classList.add('hidden');
     if (this.pauseBtn) this.pauseBtn.classList.add('hidden');
     if (this.pauseScreen) this.pauseScreen.classList.add('hidden');
+    if (this.kingBar) this.kingBar.classList.add('hidden');
     this.startScreen.classList.add('hidden');
     this.gameoverScreen.classList.add('hidden');
     this.gameoverScreen.classList.remove('animating');
@@ -396,6 +440,31 @@ export class UIController {
     }
     this.updateScore(score, bestScore, 0);
     this.updateLives(lives, maxLives);
+  }
+
+  updateKingDistance(roofsBehind, stunLeft = 0, visible = true) {
+    if (!this.kingBar) return;
+    this.kingBar.classList.toggle('hidden', !visible);
+    if (!visible) return;
+
+    const clampedDist = Math.max(0, Math.min(2, roofsBehind));
+    const pct = Math.round((clampedDist / 2) * 100);
+    if (this.kingBarFill) {
+      this.kingBarFill.style.width = `${Math.max(12, pct)}%`;
+    }
+    this.kingBar.classList.toggle('stunned', stunLeft > 0);
+    this.kingBar.classList.toggle('close', stunLeft <= 0 && clampedDist <= 1);
+    if (this.kingBarLabel) {
+      if (stunLeft > 0) {
+        this.kingBarLabel.textContent = `King stunned ${stunLeft.toFixed(1)}s`;
+      } else if (clampedDist === 0) {
+        this.kingBarLabel.textContent = 'Snow King: On roof!';
+      } else if (clampedDist === 1) {
+        this.kingBarLabel.textContent = 'Snow King: 1 roof';
+      } else {
+        this.kingBarLabel.textContent = `Snow King: ${clampedDist} roofs`;
+      }
+    }
   }
 
   showPause() {
@@ -552,11 +621,13 @@ export class UIController {
     bestScore,
     isNewBest,
     diffLabel,
+    difficultyKey = 'easy',
     isDaily,
     top5 = [],
     currentIndex = -1,
     perfectLandings = 0,
     maxCombo = 0,
+    bestEscape = 0,
     isAntigravity = false,
     reducedMotion = false,
   }) {
@@ -565,6 +636,7 @@ export class UIController {
     // Hide all in-game HUD items behind the card cleanly
     if (this.pauseBtn) this.pauseBtn.classList.add('hidden');
     if (this.pauseScreen) this.pauseScreen.classList.add('hidden');
+    if (this.kingBar) this.kingBar.classList.add('hidden');
     this.scoreCenter.classList.add('hidden');
     this.bestTag.classList.add('hidden');
     this.livesRow.classList.add('hidden');
@@ -575,6 +647,16 @@ export class UIController {
         this.gameoverMode.textContent = `${diffLabel} • Antigravity`;
       } else {
         this.gameoverMode.textContent = isDaily ? `${diffLabel} • Daily challenge` : diffLabel;
+      }
+    }
+
+    if (this.overEscapeLine) {
+      if (difficultyKey === 'impossible') {
+        const unit = bestEscape === 1 ? 'roof' : 'roofs';
+        this.overEscapeLine.textContent = `Longest escape: ${bestEscape} ${unit}`;
+        this.overEscapeLine.classList.remove('hidden');
+      } else {
+        this.overEscapeLine.classList.add('hidden');
       }
     }
 

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <clipPath id="badge-clip">
+      <rect x="2" y="2" width="60" height="60" rx="15" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#badge-clip)">
+    <rect x="2" y="2" width="60" height="60" fill="#101C3F" />
+    <circle cx="15" cy="15" r="5.5" fill="#F3F7FF" />
+    <path d="M49 9 L50.4 12.6 L54 14 L50.4 15.4 L49 19 L47.6 15.4 L44 14 L47.6 12.6 Z" fill="#FFC857" />
+
+    <!-- Snowy rooftop edge -->
+    <rect x="2" y="47" width="60" height="16" fill="#8A4B2A" />
+    <path d="M2 46 Q16 41 32 46 T62 46 L62 52 L2 52 Z" fill="#F3F7FF" />
+
+    <!-- Candy cane outline & stripes along exact same path -->
+    <path
+      d="M22 49 L36 18 A8.5 8.5 0 0 1 51 24.5"
+      fill="none"
+      stroke="#0B1430"
+      stroke-width="14"
+      stroke-linecap="round"
+    />
+    <path
+      d="M22 49 L36 18 A8.5 8.5 0 0 1 51 24.5"
+      fill="none"
+      stroke="#F3F7FF"
+      stroke-width="10"
+      stroke-linecap="round"
+    />
+    <path
+      d="M22 49 L36 18 A8.5 8.5 0 0 1 51 24.5"
+      fill="none"
+      stroke="#C62336"
+      stroke-width="10"
+      stroke-dasharray="5.5 5.5"
+      stroke-dashoffset="-2.5"
+    />
+  </g>
+
+  <rect x="2.5" y="2.5" width="59" height="59" rx="14.5" fill="none" stroke="#FFC857" stroke-width="3" />
+</svg>

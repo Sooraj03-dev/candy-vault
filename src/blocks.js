@@ -287,6 +287,7 @@ export class BlockManager {
 
     this.initSharedAssets();
     this.initSmokePool();
+    this.initRubblePool();
 
     // Best-run flag (attached to the roof where the player's best run ended)
     this.bestFlag = this.createBestFlag();
@@ -377,6 +378,13 @@ export class BlockManager {
       roughness: 0.8,
     });
     this.wireMat = new THREE.MeshBasicMaterial({ color: 0x101c3f });
+    this.crackMat = new THREE.MeshBasicMaterial({
+      color: 0x0b1124,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+    });
+    this.crackGeo = new THREE.PlaneGeometry(0.32, 0.045);
 
     this.markerMat = new THREE.MeshStandardMaterial({
       color: 0xc62336,
@@ -439,6 +447,54 @@ export class BlockManager {
       });
     }
     this.smokeSpawnTimer = 0;
+  }
+
+  initRubblePool() {
+    this.rubbleGeo = new THREE.BoxGeometry(0.14, 0.11, 0.12);
+    this.rubblePool = [];
+    for (let i = 0; i < 36; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 3 === 0 ? 0xf3f7ff : i % 3 === 1 ? 0x6f391f : 0xc62336,
+        transparent: true,
+        opacity: 0.95,
+      });
+      const mesh = new THREE.Mesh(this.rubbleGeo, mat);
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.rubblePool.push({
+        mesh,
+        mat,
+        active: false,
+        life: 0,
+        maxLife: 0.85,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        vr: 0,
+      });
+    }
+  }
+
+  spawnRubbleBurst(centerX, baseY, width, count = 8) {
+    let spawned = 0;
+    for (let i = 0; i < this.rubblePool.length && spawned < count; i++) {
+      const r = this.rubblePool[i];
+      if (r.active) continue;
+      r.active = true;
+      r.life = 0;
+      r.maxLife = 0.55 + Math.random() * 0.45;
+      const spreadX = (Math.random() - 0.5) * Math.max(0.6, width * 0.85);
+      r.vx = spreadX * 2.4 + (Math.random() - 0.5) * 1.4;
+      r.vy = 2.4 + Math.random() * 3.0;
+      r.vz = (Math.random() - 0.5) * 1.8;
+      r.vr = (Math.random() - 0.5) * 10;
+      r.mesh.position.set(centerX + spreadX, baseY + 0.06, (Math.random() - 0.5) * 0.65);
+      r.mesh.scale.setScalar(0.65 + Math.random() * 0.85);
+      r.mesh.rotation.set(Math.random() * 2, Math.random() * 2, Math.random() * 2);
+      r.mat.opacity = 0.95;
+      r.mesh.visible = true;
+      spawned += 1;
+    }
   }
 
   createBestFlag() {
@@ -545,6 +601,25 @@ export class BlockManager {
     markerGroup.add(markerBox, markerRibbon);
     root.add(markerGroup);
 
+    const crackGroup = new THREE.Group();
+    crackGroup.visible = false;
+    const crackSpecs = [
+      { x: -0.22, y: 0.015, z: BLOCK_DEPTH * 0.25, rx: -Math.PI * 0.5, rz: 0.24, s: 1.0 },
+      { x: 0.14, y: 0.015, z: -BLOCK_DEPTH * 0.16, rx: -Math.PI * 0.5, rz: -0.38, s: 1.1 },
+      { x: -0.05, y: -0.24, z: BLOCK_DEPTH * 0.5 + 0.09, rx: 0, rz: 0.65, s: 1.15 },
+      { x: 0.2, y: -0.38, z: BLOCK_DEPTH * 0.5 + 0.09, rx: 0, rz: -0.52, s: 0.95 },
+      { x: -0.25, y: -0.46, z: BLOCK_DEPTH * 0.5 + 0.09, rx: 0, rz: 0.42, s: 0.9 },
+    ];
+    for (let i = 0; i < crackSpecs.length; i++) {
+      const c = crackSpecs[i];
+      const m = new THREE.Mesh(this.crackGeo, this.crackMat);
+      m.position.set(c.x, c.y, c.z);
+      m.rotation.set(c.rx, 0, c.rz);
+      m.scale.set(c.s, 1, 1);
+      crackGroup.add(m);
+    }
+    root.add(crackGroup);
+
     return {
       index,
       style: 'chimney',
@@ -561,6 +636,7 @@ export class BlockManager {
       bulbs,
       bulbGlows,
       markerGroup,
+      crackGroup,
       width: 1,
       rightEdge: 0,
       leftEdge: -1,
@@ -572,6 +648,7 @@ export class BlockManager {
       movePhase: 0,
       gapFromPrev: 0,
       seqIndex: 0,
+      cracked: false,
       crumbling: false,
       crumbleTimer: 0,
       crumbleVelY: 0,
@@ -633,6 +710,8 @@ export class BlockManager {
 
     blk.inUse = true;
     blk.seqIndex = seqIndex;
+    blk.cracked = false;
+    blk.crackGroup.visible = false;
     blk.crumbling = false;
     blk.crumbleTimer = 0;
     blk.crumbleVelY = 0;
@@ -707,11 +786,36 @@ export class BlockManager {
     blk.isMoving = false;
   }
 
-  startCrumble(blk) {
+  getBlockBySeqIndex(seqIndex) {
+    for (let i = 0; i < this.activeBlocks.length; i++) {
+      if (this.activeBlocks[i].seqIndex === seqIndex) {
+        return this.activeBlocks[i];
+      }
+    }
+    return null;
+  }
+
+  crackRoof(blk, spawnBurst = true) {
     if (!blk) return;
+    blk.cracked = true;
+    if (blk.crackGroup) {
+      blk.crackGroup.visible = true;
+    }
+    if (spawnBurst) {
+      this.spawnRubbleBurst(blk.centerX, blk.currentY, blk.width, 8);
+    }
+  }
+
+  startCrumble(blk) {
+    if (!blk || blk.crumbling) return;
+    blk.cracked = true;
+    if (blk.crackGroup) {
+      blk.crackGroup.visible = true;
+    }
     blk.crumbling = true;
     blk.crumbleTimer = 0;
     blk.crumbleVelY = 0;
+    this.spawnRubbleBurst(blk.centerX, blk.currentY, blk.width, 10);
   }
 
   makeMoveOpts(gap, width, difficultyKey, rng = Math.random) {
@@ -761,12 +865,26 @@ export class BlockManager {
       blk.inUse = false;
       blk.root.visible = false;
     }
+    for (let i = 0; i < this.rubblePool.length; i++) {
+      this.rubblePool[i].active = false;
+      this.rubblePool[i].mesh.visible = false;
+    }
     this.activeBlocks.length = 0;
     this.jumpCount = 0;
     this.landscapeIndex = 0;
     this.difficultyKey = difficultyKey;
 
     const startWidth = difficultyKey === 'impossible' ? 1.25 : difficultyKey === 'hard' ? 1.7 : 2.6;
+    if (difficultyKey === 'impossible') {
+      const trail1Width = 1.48;
+      const trail1Gap = 2.35;
+      const trail1Right = -startWidth - trail1Gap;
+      const trail2Width = 1.56;
+      const trail2Gap = 2.45;
+      const trail2Right = trail1Right - trail1Width - trail2Gap;
+      this.acquireBlock(this.styleForIndex(2), trail2Right, trail2Width, false, null, 0, -2);
+      this.acquireBlock(this.styleForIndex(1), trail1Right, trail1Width, false, null, trail2Gap, -1);
+    }
     const first = this.acquireBlock(this.styleForIndex(0), 0, startWidth, false, null, 0, 0);
     const lookahead = [];
     let tail = first;
@@ -789,7 +907,13 @@ export class BlockManager {
     return { currentBlock: first, lookahead };
   }
 
-  spawnNextBlock(tailBlock, cameraX, difficultyKey = this.difficultyKey, rng = Math.random) {
+  spawnNextBlock(
+    tailBlock,
+    cameraX,
+    difficultyKey = this.difficultyKey,
+    rng = Math.random,
+    minKeepSeqIndex = null
+  ) {
     this.jumpCount += 1;
     const idx = this.jumpCount + 2;
     const seq = idx + 1;
@@ -806,14 +930,23 @@ export class BlockManager {
       seq
     );
 
-    this.recycleOffscreen(cameraX);
+    this.recycleOffscreen(cameraX, minKeepSeqIndex);
     return nextBlock;
   }
 
-  recycleOffscreen(cameraX) {
+  recycleOffscreen(cameraX, minKeepSeqIndex = null) {
     const cutoffX = cameraX - 24;
     for (let i = this.activeBlocks.length - 1; i >= 0; i--) {
       const blk = this.activeBlocks[i];
+      if (blk.crumbling && blk.currentY < -14) {
+        blk.inUse = false;
+        blk.root.visible = false;
+        this.activeBlocks.splice(i, 1);
+        continue;
+      }
+      if (minKeepSeqIndex !== null && blk.seqIndex >= minKeepSeqIndex) {
+        continue;
+      }
       if (blk.rightEdge < cutoffX) {
         blk.inUse = false;
         blk.root.visible = false;
@@ -920,6 +1053,25 @@ export class BlockManager {
       const wave = 0.5 + 0.5 * Math.sin(phase);
       this.bulbMaterials[i].emissiveIntensity = 0.3 + wave * 1.35;
       this.bulbGlowMaterials[i].opacity = 0.25 + wave * 0.65;
+    }
+
+    for (let i = 0; i < this.rubblePool.length; i++) {
+      const r = this.rubblePool[i];
+      if (!r.active) continue;
+      r.life += dt;
+      const t = r.life / r.maxLife;
+      if (t >= 1) {
+        r.active = false;
+        r.mesh.visible = false;
+        continue;
+      }
+      r.vy -= 18 * dt;
+      r.mesh.position.x += r.vx * dt;
+      r.mesh.position.y += r.vy * dt;
+      r.mesh.position.z += r.vz * dt;
+      r.mesh.rotation.z += r.vr * dt;
+      r.mesh.rotation.x += r.vr * 0.6 * dt;
+      r.mat.opacity = 0.95 * (1 - t);
     }
 
     if (this.bestFlag && this.bestFlag.visible && !reducedMotion) {

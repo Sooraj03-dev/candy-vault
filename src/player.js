@@ -45,6 +45,7 @@ export class Player {
     this.invulnTime = 0;
     this.scarfPhase = 0;
     this.floatOffsetY = 0;
+    this.lookBackAmount = 0;
   }
 
   initRimLight() {
@@ -148,21 +149,25 @@ export class Player {
     this.rightArmPivot.add(rightArm, rightMitten);
     this.bodyPivot.add(this.rightArmPivot);
 
+    this.headPivot = new THREE.Group();
+    this.headPivot.position.set(0, 0.88, 0);
+    this.bodyPivot.add(this.headPivot);
+
     const headGeo = new THREE.SphereGeometry(0.175, 14, 12);
     const head = new THREE.Mesh(headGeo, skinMat);
-    head.position.set(0, 0.88, 0);
-    this.bodyPivot.add(head);
+    head.position.set(0, 0, 0);
+    this.headPivot.add(head);
 
     const eyeGeo = new THREE.SphereGeometry(0.025, 8, 8);
     const leftEye = new THREE.Mesh(eyeGeo, darkMat);
-    leftEye.position.set(0.155, 0.91, 0.06);
+    leftEye.position.set(0.155, 0.03, 0.06);
     const rightEye = new THREE.Mesh(eyeGeo, darkMat);
-    rightEye.position.set(0.155, 0.91, -0.06);
-    this.bodyPivot.add(leftEye, rightEye);
+    rightEye.position.set(0.155, 0.03, -0.06);
+    this.headPivot.add(leftEye, rightEye);
 
     // Konami sunglasses (hidden by default)
     this.sunglassesGroup = new THREE.Group();
-    this.sunglassesGroup.position.set(0.165, 0.91, 0);
+    this.sunglassesGroup.position.set(0.165, 0.03, 0);
     const lensGeo = new THREE.BoxGeometry(0.032, 0.065, 0.085);
     const lensL = new THREE.Mesh(lensGeo, darkMat);
     lensL.position.z = 0.062;
@@ -172,21 +177,21 @@ export class Player {
     bridge.position.y = 0.02;
     this.sunglassesGroup.add(lensL, lensR, bridge);
     this.sunglassesGroup.visible = false;
-    this.bodyPivot.add(this.sunglassesGroup);
+    this.headPivot.add(this.sunglassesGroup);
 
     const noseGeo = new THREE.SphereGeometry(0.042, 10, 10);
     const nose = new THREE.Mesh(noseGeo, noseMat);
-    nose.position.set(0.185, 0.875, 0);
-    this.bodyPivot.add(nose);
+    nose.position.set(0.185, -0.005, 0);
+    this.headPivot.add(nose);
 
     const beardGeo = new THREE.SphereGeometry(0.145, 12, 10);
     const beard = new THREE.Mesh(beardGeo, whiteMat);
-    beard.position.set(0.1, 0.77, 0);
+    beard.position.set(0.1, -0.11, 0);
     beard.scale.set(0.95, 1.1, 1.08);
-    this.bodyPivot.add(beard);
+    this.headPivot.add(beard);
 
     this.hatGroup = new THREE.Group();
-    this.hatGroup.position.set(0, 0.99, 0);
+    this.hatGroup.position.set(0, 0.11, 0);
 
     const brimGeo = new THREE.TorusGeometry(0.17, 0.048, 8, 16);
     const brim = new THREE.Mesh(brimGeo, whiteMat);
@@ -204,7 +209,11 @@ export class Player {
     pom.position.set(-0.1, 0.35, 0);
     this.hatGroup.add(pom);
 
-    this.bodyPivot.add(this.hatGroup);
+    this.headPivot.add(this.hatGroup);
+  }
+
+  setLookBack(amount) {
+    this.lookBackAmount = clamp(amount, 0, 1);
   }
 
   setSunglasses(enabled) {
@@ -383,12 +392,14 @@ export class Player {
     this.landBounce = 0;
     this.invulnTime = 0;
     this.floatOffsetY = 0;
+    this.lookBackAmount = 0;
     this.root.visible = true;
     this.root.position.set(x, 0, 0);
     this.root.rotation.set(0, 0, 0);
     this.bodyPivot.position.set(0, 0, 0);
     this.bodyPivot.rotation.set(0, 0, 0);
     this.bodyPivot.scale.set(1, 1, 1);
+    this.headPivot.rotation.set(0, 0, 0);
     this.leftLegPivot.rotation.z = 0;
     this.rightLegPivot.rotation.z = 0;
     this.leftArmPivot.rotation.z = 0;
@@ -423,6 +434,8 @@ export class Player {
     this.rightLegPivot.rotation.z = lerp(this.rightLegPivot.rotation.z, 0, 1 - Math.exp(-14 * dt));
     this.leftArmPivot.rotation.z = lerp(this.leftArmPivot.rotation.z, 0.12, 1 - Math.exp(-12 * dt));
     this.rightArmPivot.rotation.z = lerp(this.rightArmPivot.rotation.z, 0.12, 1 - Math.exp(-12 * dt));
+    const targetHeadYaw = this.lookBackAmount * Math.PI * 0.7;
+    this.headPivot.rotation.y = lerp(this.headPivot.rotation.y, targetHeadYaw, 1 - Math.exp(-10 * dt));
     this.updateScarf(dt, reducedMotion ? 0.1 : 0.35);
     this.root.position.set(this.x, this.y + this.floatOffsetY, 0);
   }
@@ -445,6 +458,8 @@ export class Player {
     this.rightArmPivot.rotation.z = lerp(this.rightArmPivot.rotation.z, 0.95, 1 - Math.exp(-14 * dt));
     this.leftLegPivot.rotation.z = -0.18;
     this.rightLegPivot.rotation.z = 0.2;
+    const targetHeadYaw = this.lookBackAmount * Math.PI * 0.65;
+    this.headPivot.rotation.y = lerp(this.headPivot.rotation.y, targetHeadYaw, 1 - Math.exp(-10 * dt));
     this.updateScarf(dt, 0.65 + charge * 0.4);
     this.root.position.set(this.x, this.y + this.floatOffsetY, 0);
   }
@@ -478,6 +493,7 @@ export class Player {
     this.bodyPivot.scale.set(1, 1, 1);
     this.bodyPivot.rotation.z = -0.26 * Math.sin(u * Math.PI) * (1 - landBlend);
     this.hatGroup.rotation.z = 0.2 * Math.sin(u * Math.PI);
+    this.headPivot.rotation.y = lerp(this.headPivot.rotation.y, 0, 1 - Math.exp(-14 * dt));
     this.updateScarf(dt, 1.9);
   }
 
@@ -523,9 +539,26 @@ export class Player {
     }
 
     this.bodyPivot.scale.set(1 + squash * 0.55, 1 - squash, 1 + squash * 0.28);
+    this.headPivot.rotation.y = lerp(this.headPivot.rotation.y, 0, 1 - Math.exp(-14 * dt));
     this.updateScarf(dt, 0.9);
     this.root.position.set(this.x, this.y + this.floatOffsetY, 0);
     return { arrived, stepped };
+  }
+
+  updateScooped(dt, targetX, targetY) {
+    this.idleTime += dt;
+    this.x = lerp(this.x, targetX, 1 - Math.exp(-16 * dt));
+    this.y = lerp(this.y, targetY, 1 - Math.exp(-16 * dt));
+    this.root.position.set(this.x, this.y, 0.25);
+    this.bodyPivot.position.y = 0;
+    this.bodyPivot.scale.set(1, 1, 1);
+    this.bodyPivot.rotation.z = 0.28 + Math.sin(this.idleTime * 16) * 0.08;
+    this.headPivot.rotation.y = Math.PI * 0.7;
+    this.leftArmPivot.rotation.z = 2.4 + Math.sin(this.idleTime * 20) * 0.45;
+    this.rightArmPivot.rotation.z = 2.4 - Math.sin(this.idleTime * 20) * 0.45;
+    this.leftLegPivot.rotation.z = Math.sin(this.idleTime * 22) * 0.75;
+    this.rightLegPivot.rotation.z = -Math.sin(this.idleTime * 22) * 0.75;
+    this.updateScarf(dt, 2.0);
   }
 
   startFall() {
