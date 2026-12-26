@@ -437,14 +437,14 @@ export class SnowKing {
     this.x = -8.2;
     this.y = 0;
 
-    this.baseInterval = 5.0;
+    this.baseInterval = 4.0;
     this.minInterval = 3.35;
     this.landings = 0;
     this.waitTimer = 0;
     this.stunTimer = 0;
-    this.crouchDuration = 0.68;
-    this.leapDuration = 0.42;
-    this.activeLeapDuration = 0.42;
+    this.crouchDuration = 0.52;
+    this.leapDuration = 0.32;
+    this.activeLeapDuration = 0.32;
     this.roaredForThisLeap = false;
 
     this.leaping = false;
@@ -686,7 +686,7 @@ export class SnowKing {
 
   getCurrentInterval() {
     const speedSteps = Math.floor(this.landings / 5);
-    return Math.max(this.minInterval, this.baseInterval - speedSteps * 0.3);
+    return Math.max(this.minInterval, this.baseInterval - speedSteps * 0.45);
   }
 
   stun(seconds = 2.0) {
@@ -707,7 +707,7 @@ export class SnowKing {
     this.leapEndX = toBlk ? toBlk.centerX - 0.14 : this.x + 3.4;
     this.leaping = true;
     this.leapElapsed = 0;
-    this.activeLeapDuration = fastCatchup ? 0.3 : this.leapDuration;
+    this.activeLeapDuration = fastCatchup ? 0.22 : this.leapDuration;
     this.waitTimer = 0;
     this.roaredForThisLeap = false;
     return this.fromRoofIndex;
